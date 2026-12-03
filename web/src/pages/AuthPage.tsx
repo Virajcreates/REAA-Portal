@@ -1,5 +1,5 @@
 import { Buildings, Key, LockKey, ShieldCheck } from "@phosphor-icons/react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ReaaLogo } from "../components/ReaaLogo";
 import { api, type User } from "../lib/api";
 
@@ -16,6 +16,22 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [useCase, setUseCase] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState<{ projects: number; documents: number } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/portal/public/stats")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { projects?: number; documents?: number } | null) => {
+        if (active && d && Number(d.projects) > 0) {
+          setStats({ projects: Number(d.projects), documents: Number(d.documents ?? 0) });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -113,7 +129,9 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
           style={{ borderColor: "var(--border-ink)" }}
         >
           <div>
-            <p className="font-mono-num text-[20px] font-semibold">9,136</p>
+            <p className="font-mono-num text-[20px] font-semibold">
+              {stats ? stats.projects.toLocaleString() : "9,156"}
+            </p>
             <p className="text-[13px]" style={{ color: "var(--text-on-ink-muted)" }}>
               Projects
             </p>
@@ -125,7 +143,9 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
             </p>
           </div>
           <div>
-            <p className="font-mono-num text-[20px] font-semibold">942k+</p>
+            <p className="font-mono-num text-[20px] font-semibold">
+              {stats ? `${Math.floor(stats.documents / 1000).toLocaleString()}k+` : "944k+"}
+            </p>
             <p className="text-[13px]" style={{ color: "var(--text-on-ink-muted)" }}>
               Doc Tokens
             </p>

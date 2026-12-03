@@ -11,6 +11,66 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+portalRoutes.get("/public/stats", async (c) => {
+  const cacheKey = new Request("https://reaa-portal.internal/public-stats/v1", { method: "GET" });
+  const cache = caches.default;
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    return new Response(cached.body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  }
+
+  const upstreamBase = (c.env.UPSTREAM_API_URL || "").replace(/\/+$/, "");
+  const headers = new Headers({ Accept: "application/json" });
+  if (c.env.UPSTREAM_INTERNAL_SECRET) {
+    headers.set("X-Internal-Gateway", c.env.UPSTREAM_INTERNAL_SECRET);
+  }
+  const targetUrl = `${upstreamBase}/v1/health`;
+  const resp = c.env.KRERA_API
+    ? await c.env.KRERA_API.fetch(targetUrl, { method: "GET", headers })
+    : await fetch(targetUrl, { method: "GET", headers });
+
+  if (!resp.ok) {
+    return c.json({ error: "upstream_unavailable" }, 502);
+  }
+
+  const data = (await resp.json()) as {
+    dataset?: {
+      projects?: number;
+      promoters?: number;
+      documents?: number;
+      complaints?: number;
+      land_litigations?: number;
+    };
+  };
+  const ds = data.dataset ?? {};
+  const payload = {
+    projects: Number(ds.projects ?? 0),
+    promoters: Number(ds.promoters ?? 0),
+    documents: Number(ds.documents ?? 0),
+    complaints: Number(ds.complaints ?? 0),
+    land_litigations: Number(ds.land_litigations ?? 0),
+  };
+
+  if (payload.projects > 0) {
+    const toStore = new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+    c.executionCtx.waitUntil(cache.put(cacheKey, toStore));
+  }
+
+  return c.json(payload, 200, { "Cache-Control": "public, max-age=3600" });
+});
+
 portalRoutes.post("/auth/signup", async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== "object") {
